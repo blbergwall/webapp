@@ -11,14 +11,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Apps consume the library crates as git dependencies pinned to a tag, and follow the shape of `example/`. The repo is public at `https://github.com/blbergwall/webapp` (see **Releasing**).
 
-The authoritative "why" behind the architecture is `docs/completed-research/20261009-web-app-framework.md`. The ordered implementation plan is the set of change files in `docs/backlog-changes/` (changes 1–6).
+The original "why" behind the architecture is `docs/completed-research/20261009-web-app-framework.md`. Later decisions are recorded in `docs/completed-research/` and `docs/completed-changes/`.
 
-## Related Projects
+## Apps Built on the Framework
 
-- `neverending-contrivance` (`C:\Data\Dropbox\dev\rust\neverending-contrivance`): source of the email login flow, the Upstash Redis REST client (`server/src/redis.rs`), key-prefix conventions (`server/src/keys.rs`), and the Fly.io deploy pattern.
-- `full-rust` (`C:\Data\Dropbox\gopath\mod\github.com\blbrust\full-rust`): source of the Leptos/trunk WASM client, the Discord activity auth flow, and the Discord proxy/CSP workarounds.
+Two apps run on the framework in production. Each pins a release tag and develops against this repo through a git-ignored `.cargo/config.toml` patch (implementation guide §1):
 
-Check these for prior art before designing something from scratch.
+- **Neverending Contrivance** (`C:\Data\Dropbox\dev\rust\neverending-contrivance`): website only (no optional features); uses `session_cache` and `account::find_by_email`.
+- **Deep Space** (`C:\Data\Dropbox\dev\rust\ds`): a game with the `ws` and `discord-activity` features, running on a single machine with its world in memory.
+
+They are the framework's real consumers: check them when changing the public API, conventions or deploy templates, and look there for prior art on app-level concerns.
 
 ## Development Process
 
@@ -100,7 +102,7 @@ Prerequisites: `rustup target add wasm32-unknown-unknown` and `cargo install tru
 **Production runs only the server.** `trunk build --release` produces `build/dist/` once, and the axum server serves both the client (`STATIC_DIR`, default `build/dist`, via `tower-http` `ServeDir` as the fallback route) and `/api/*`. To check this locally, run `trunk build --release`, then `cargo run -p example-server`, and open `http://localhost:3000`.
 
 **Dropbox:** this repo lives in Dropbox, which locks freshly built files and makes trunk fail intermittently (`os error 32/5`). So trunk outputs to `<repo>/build/dist` (gitignored), and `build/` is marked Dropbox-ignored. That's a per-machine flag; set it once after cloning (it persists because nothing deletes `build/` itself):
-`New-Item -ItemType Directory -Force build | Out-Null; Set-Content -Path build -Stream com.dropbox.ignored -Value 1` (PowerShell, at the repo root). Cargo's target dir is `CARGO_TARGET_DIR`, outside Dropbox on this machine. If `os error 32` locks still occur with `build/` ignored, Windows Defender's real-time scanning of new `.js`/`.wasm` files is the likely cause (same fix as in `full-rust`): run `Add-MpPreference -ExclusionPath "<repo>uild"` in an admin PowerShell. To recover from a failed build, stop trunk, delete `build/dist`, and rerun.
+`New-Item -ItemType Directory -Force build | Out-Null; Set-Content -Path build -Stream com.dropbox.ignored -Value 1` (PowerShell, at the repo root). Cargo's target dir is `CARGO_TARGET_DIR`, outside Dropbox on this machine. If `os error 32` locks still occur with `build/` ignored, Windows Defender's real-time scanning of new `.js`/`.wasm` files is the likely cause: run `Add-MpPreference -ExclusionPath "<repo>\build"` in an admin PowerShell. To recover from a failed build, stop trunk, delete `build/dist`, and rerun.
 
 **Discord app setup** (once per app, in the Developer Portal): under **OAuth2 → Redirects** add `{PUBLIC_BASE_URL}/` for each environment the website runs in (`http://localhost:8080/` for local dev, the production root), which Discord web sign-in redirects back to. For a Discord activity also: enable Activities and set the Activity URL Mapping Root `/` → the tunnel or production hostname (no `https://`). The activity's `authorize` needs *some* registered redirect URI even though the Embedded App SDK never uses it (without one it fails with `invalid_request: Missing "redirect_uri"`); the web redirects satisfy that, or use the placeholder `https://127.0.0.1`. Copy the Client ID and Secret into `.env`.
 
@@ -112,7 +114,7 @@ Prerequisites: `rustup target add wasm32-unknown-unknown` and `cargo install tru
 3. Launch the activity in Discord (it's visible to the app's owner and testers).
 4. Optional: to open dev tools in Discord desktop (Ctrl+Shift+I), add `"DANGEROUS_ENABLE_DEVTOOLS_ONLY_ENABLE_IF_YOU_KNOW_WHAT_YOURE_DOING": true` to `%APPDATA%\Discord\settings.json`.
 
-In production, the URL mapping points at the deployed server (change 6).
+In production, the URL mapping points at the deployed server.
 
 Sanity check after a build: `GET /health` returns `ok`; `GET /api/auth/config` returns JSON; `GET /api/auth/me`, `GET /api/hello` and `POST /api/auth/ws-ticket` return 401 without a session. The signed-in example page shows a WebSocket echo demo that should report "Connected".
 
@@ -124,7 +126,7 @@ Sanity check after a build: `GET /health` returns `ok`; `GET /api/auth/config` r
 
 **Never deploy unless the user explicitly asks for a deploy in that moment.** Do not run `fly deploy`, `fly scale`, `fly secrets` or any other command that changes the Fly app as part of a change, a plan, or a fix, even when production would otherwise be out of date. Say that a deploy is needed, and let the user decide. Approval for one deploy doesn't carry over to later ones.
 
-The example app was deployed to Fly.io as `webapp-example` (`https://webapp-example.fly.dev`) and has been removed (`fly apps destroy`, see `docs/deploy.md`); the files and steps remain for redeploying it. It used the repo-root `Dockerfile` (trunk + server, multi-stage), `.dockerignore` and `fly.toml`. Deploy with `fly deploy --ha=false` from the repo root. It ran one `shared-cpu-1x` / 256 MB machine (the smallest size) that auto-stops when idle. The deploy builds on Fly's remote builder, so Docker isn't needed locally. Secrets come from `.env` via `fly secrets import`; only non-secret settings live in `fly.toml`. Production shares the dev Upstash DB (no key prefix). Full steps, Discord portal setup, env var reference and how to adapt this for a new app: `docs/deploy.md`.
+The example app was deployed to Fly.io as `webapp-example` (`https://webapp-example.fly.dev`) and has been removed (`fly apps destroy`, see `docs/deploy.md`); the files and steps remain for redeploying it. It used the repo-root `Dockerfile` (trunk + server, multi-stage), `.dockerignore` and `fly.toml`, which are also the templates apps copy, so keep them current. The `Dockerfile` pins trunk (`TRUNK_VERSION` / `TRUNK_SHA256`) to the **musl** download, because the gnu build needs a newer glibc than the bookworm builder has; keep it in step with the local `trunk --version` (bump steps under **Tool versions** in `docs/deploy.md`). Deploy with `fly deploy --ha=false` from the repo root. It ran one `shared-cpu-1x` / 256 MB machine (the smallest size) that auto-stops when idle. The deploy builds on Fly's remote builder, so Docker isn't needed locally. Secrets come from `.env` via `fly secrets import`; only non-secret settings live in `fly.toml`. Production shares the dev Upstash DB (no key prefix). Full steps, Discord portal setup, env var reference and how to adapt this for a new app: `docs/deploy.md`.
 
 ## Releasing
 

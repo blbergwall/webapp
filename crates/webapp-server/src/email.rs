@@ -1,5 +1,4 @@
-//! Passwordless email (magic-link) login, ported from
-//! `neverending-contrivance` onto the JSON API.
+//! Passwordless email (magic-link) login.
 
 use std::net::SocketAddr;
 

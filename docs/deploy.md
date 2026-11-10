@@ -6,8 +6,8 @@ How the example app (`webapp-example`) is deployed, and the pattern for apps bui
 
 | File | Purpose |
 |---|---|
-| `Dockerfile` | Multi-stage build. The builder installs a pinned, checksum-verified trunk, runs `trunk build --release` (outputs `build/dist`), then `cargo build --release -p example-server`. The runtime image (`debian:bookworm-slim`) holds only the server binary and the client files in `/app/dist`. |
-| `.dockerignore` | Keeps `.env*` (secrets), `.git`, `build`, `target`, `docs` and `.cargo` (a local path patch) out of the build context. |
+| `Dockerfile` | Multi-stage build. The builder installs a pinned, checksum-verified trunk (the static musl download, because the gnu one needs a newer glibc than the bookworm builder has), runs `trunk build --release` (outputs `build/dist`), then `cargo build --release -p example-server`. The runtime image (`debian:bookworm-slim`) holds only the server binary and the client files in `/app/dist`. |
+| `.dockerignore` | Keeps `.env*` (secrets), `.git`, `build`, `target`, `docs`, local tooling (`.claude`, `CLAUDE.md`) and `.cargo` (a local path patch) out of the build context. |
 | `fly.toml` | App name, region, non-secret env vars (`[env]`), HTTP service with auto-stop, and a `/health` check. |
 
 `BIND_ADDR=0.0.0.0:8080` and `STATIC_DIR=/app/dist` are set in the image. The email rate limit keys on Fly's `Fly-Client-IP` header automatically.
@@ -48,6 +48,7 @@ Check afterwards:
 - `fly secrets import --app webapp-example` (or `fly secrets set NAME=value`): change secrets; this restarts the machines.
 - `fly logs --app webapp-example`: server output, including logged `ApiError::Internal` details.
 - `fly secrets list --app webapp-example`: names and digests only, never values.
+- **Tool versions:** Rust needs nothing: `rust:1-slim-bookworm` is always the latest stable release. Trunk is pinned: after upgrading it locally, set `TRUNK_VERSION` and `TRUNK_SHA256` in the `Dockerfile` to the release's `trunk-x86_64-unknown-linux-musl.tar.gz` (GitHub publishes its checksum next to it, as a `.sha256` file). `wasm-bindgen` follows `Cargo.lock` automatically.
 
 ## Removing an app
 
@@ -118,6 +119,6 @@ For apps with Google sign-in: setting `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET
 
 1. Copy `Dockerfile`, `.dockerignore` and `fly.toml` into the app repo's root.
 2. In `Dockerfile`, replace `example/client` and `example-server` (both the build and `COPY` lines) with the app's client directory and server package name. Keep its `Trunk.toml` outputting to `build/dist`, or change the `COPY --from=builder` path to match.
-3. In `fly.toml`, set `app`, `primary_region`, `APP_NAME` and `PUBLIC_BASE_URL`.
+3. In `fly.toml`, set `app`, `primary_region`, `APP_NAME` and `PUBLIC_BASE_URL`. If the app turns on `session_cache` or keeps any other state in memory, it must run on exactly one machine: always deploy with `--ha=false`, never scale out, and say so in `fly.toml`.
 4. Depend on the framework through its GitHub git dependency pinned to a tag, not a path (implementation guide §1). The build only sees the app's folder. If you develop against a local copy via a `.cargo/config.toml` patch, keep `.cargo` in `.dockerignore`.
 5. Follow **First deploy** (and, for Discord or Google sign-in, **Discord app setup** / **Google app setup**) above with the new app's names.

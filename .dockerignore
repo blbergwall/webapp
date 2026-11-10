@@ -6,6 +6,9 @@
 build
 target
 docs
+# Local tooling and Claude Code files; the build doesn't need them.
+.claude
+CLAUDE.md
 # A local `[patch]` to ../webapp (see docs/implementation-guide.md) points
 # outside the build context and would break the build.
 .cargo

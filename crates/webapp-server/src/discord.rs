@@ -1,7 +1,7 @@
 //! Discord OAuth2 core, shared by every Discord sign-in (web login in
 //! `discord_web.rs`, activity login in `activity.rs`): builds the authorize
 //! URL, exchanges an authorization code for an access token and looks up the
-//! user. Ported from `full-rust`.
+//! user.
 //!
 //! Who the user is comes solely from `users/@me`, called with an access token
 //! this server obtained itself; the client only ever supplies the code.

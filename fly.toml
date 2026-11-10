@@ -1,5 +1,9 @@
-# Fly.io config for the example app. Secrets (UPSTASH_*, RESEND_*, DISCORD_*)
-# are set with `fly secrets import`, never here — see docs/deploy.md.
+# Fly.io config for the example app. Secrets (UPSTASH_*, RESEND_*, DISCORD_*,
+# GOOGLE_*) are set with `fly secrets import`, never here; see docs/deploy.md.
+#
+# Non-secret settings live in [env] below; don't also set them as secrets (a
+# secret silently overrides [env]). STATIC_DIR and BIND_ADDR describe the
+# image's layout, so the Dockerfile sets them.
 app = "webapp-example"
 primary_region = "iad"
 
@@ -25,6 +29,8 @@ primary_region = "iad"
 
 # Smallest Fly machine. One machine only (an example app doesn't need Fly's
 # default second machine for availability): deploy with `fly deploy --ha=false`.
+# An app with `session_cache` on, or any other in-memory state, must stay at
+# exactly one machine (`fly scale count 1`), never more.
 [[vm]]
   size = "shared-cpu-1x"
   memory = "256mb"

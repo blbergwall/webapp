@@ -13,10 +13,10 @@ Pick a dependency style:
 | Style | `Cargo.toml` | When |
 |---|---|---|
 | Local path | `webapp-server = { path = "../webapp/crates/webapp-server" }` | Developing the app and the framework together; always the current working copy, no version pinning. |
-| Local git, pinned | `webapp-server = { git = "file:///C:/Data/Dropbox/dev/rust/webapp", tag = "v0.4.0" }` | Local builds pinned to a tagged, committed version. |
-| Git host, pinned | `webapp-server = { git = "https://github.com/blbergwall/webapp", tag = "v0.4.0" }` | Required for deployment: Fly's remote builder only receives the app's folder, so path and `file://` dependencies don't exist there. |
+| Local git, pinned | `webapp-server = { git = "file:///path/to/webapp", tag = "vX.Y.Z" }` | Local builds pinned to a tagged, committed version. |
+| Git host, pinned | `webapp-server = { git = "https://github.com/blbergwall/webapp", tag = "vX.Y.Z" }` | Required for deployment: Fly's remote builder only receives the app's folder, so path and `file://` dependencies don't exist there. |
 
-The framework is published at `https://github.com/blbergwall/webapp` (public, so builds fetch it without credentials). Tags are `vX.Y.Z` and never move once pushed. To pick up a new release, change `tag` on both dependencies and run `cargo update -p webapp-server -p webapp-client`.
+The framework is published at `https://github.com/blbergwall/webapp` (public, so builds fetch it without credentials). Tags are `vX.Y.Z` (use the latest; `vX.Y.Z` in this guide stands for it) and never move once pushed. To pick up a new release, change `tag` on both dependencies and run `cargo update -p webapp-server -p webapp-client`.
 
 To deploy from a git host but develop against your local copy, keep the git-host dependency and add a **git-ignored** `.cargo/config.toml` to the app:
 

@@ -109,11 +109,28 @@ async fn find_account_by_email() {
     let app = test_app();
     let redis = app.redis();
 
-    let account = account::find_or_create_by_email(redis, "fiona@example.com").await.unwrap();
+    let account = account::find_or_create_by_email(redis, "fiona@example.com").await.unwrap().unwrap();
     let found = account::find_by_email(redis, "  Fiona@Example.COM ").await.unwrap();
     assert_eq!(found, Some(account));
     assert_eq!(account::find_by_email(redis, "nobody@example.com").await.unwrap(), None);
     assert_eq!(account::find_by_email(redis, "not-an-email").await.unwrap(), None);
+
+    // An app creating the account before its first sign-in: the address is
+    // normalized, a second call (or sign-in) finds the same account, and an
+    // invalid address creates nothing.
+    let count_accounts = || async {
+        let pattern = redis.key(&format!("{}*", keys::ACCOUNT));
+        redis.command(&["KEYS", &pattern]).await.unwrap().as_array().unwrap().len()
+    };
+    let created = account::find_or_create_by_email(redis, " Gus@Example.COM").await.unwrap().unwrap();
+    assert_eq!(created.email.as_deref(), Some("gus@example.com"));
+    assert_eq!(created.display_name, "gus");
+    let again = account::find_or_create_by_email(redis, "gus@example.com").await.unwrap();
+    assert_eq!(again, Some(created.clone()));
+    assert_eq!(account::find_by_email(redis, "gus@example.com").await.unwrap(), Some(created));
+    assert_eq!(count_accounts().await, 2);
+    assert_eq!(account::find_or_create_by_email(redis, "not-an-email").await.unwrap(), None);
+    assert_eq!(count_accounts().await, 2);
 
     cleanup(&app).await;
 }
@@ -127,7 +144,7 @@ async fn resolve_account_without_cache() {
 
     let app = test_app();
     let redis = app.redis();
-    let account = account::find_or_create_by_email(redis, "plain@example.com").await.unwrap();
+    let account = account::find_or_create_by_email(redis, "plain@example.com").await.unwrap().unwrap();
     let token = session::create(redis, &account.id, SessionKind::Website).await.unwrap();
 
     assert_eq!(resolve_account(&app, &token, Instant::now()).await.unwrap(), Some(account));
@@ -164,7 +181,7 @@ async fn session_cache_refresh_and_invalidation() {
         async move { redis.command(&["TTL", &key]).await.unwrap().as_i64().unwrap() }
     };
 
-    let account = account::find_or_create_by_email(redis, "cache@example.com").await.unwrap();
+    let account = account::find_or_create_by_email(redis, "cache@example.com").await.unwrap().unwrap();
     let token = session::create(redis, &account.id, SessionKind::Website).await.unwrap();
     let start = Instant::now();
 
@@ -216,7 +233,7 @@ async fn session_cache_refresh_and_invalidation() {
     assert_eq!(resolve_account(&app, &token, now + MINUTE).await.unwrap(), None);
 
     // Linking Google to an email account updates its cached sessions.
-    let bob = account::find_or_create_by_email(redis, "bob@gmail.com").await.unwrap();
+    let bob = account::find_or_create_by_email(redis, "bob@gmail.com").await.unwrap().unwrap();
     let token = session::create(redis, &bob.id, SessionKind::Website).await.unwrap();
     let cached = resolve_account(&app, &token, now).await.unwrap().unwrap();
     assert_eq!(cached.google_id, None);
@@ -320,6 +337,7 @@ async fn email_login_flow() {
     // Signing in again with the same address reaches the same account.
     let again = account::find_or_create_by_email(app.redis(), "tester@example.com")
         .await
+        .unwrap()
         .unwrap();
     assert_eq!(again.id, account.id);
 
@@ -362,7 +380,7 @@ async fn google_account_matching_by_trusted_email() {
     assert_eq!(created.google_id.as_deref(), Some("g1"));
     assert_eq!(created.email.as_deref(), Some("ann@gmail.com"));
     assert_eq!(created.display_name, "Ann");
-    let by_email = account::find_or_create_by_email(redis, "ann@gmail.com").await.unwrap();
+    let by_email = account::find_or_create_by_email(redis, "ann@gmail.com").await.unwrap().unwrap();
     assert_eq!(by_email.id, created.id);
 
     // Same Google user again: same account.
@@ -373,7 +391,7 @@ async fn google_account_matching_by_trusted_email() {
 
     // An existing email account gets linked to a Google user with that
     // trusted address, and remembers the link.
-    let email_account = account::find_or_create_by_email(redis, "bob@example.com").await.unwrap();
+    let email_account = account::find_or_create_by_email(redis, "bob@example.com").await.unwrap().unwrap();
     let linked = account::find_or_create_by_google(&app, "g2", Some("bob@example.com"), Some("Bob"))
         .await
         .unwrap();
@@ -388,7 +406,7 @@ async fn google_account_matching_by_trusted_email() {
     let untrusted = account::find_or_create_by_google(&app, "g3", None, Some("Cy")).await.unwrap();
     assert_eq!(untrusted.email, None);
     assert_eq!(untrusted.google_id.as_deref(), Some("g3"));
-    let cy_email = account::find_or_create_by_email(redis, "cy@example.com").await.unwrap();
+    let cy_email = account::find_or_create_by_email(redis, "cy@example.com").await.unwrap().unwrap();
     assert_ne!(cy_email.id, untrusted.id);
 
     // Display name falls back to the email's local part, then "Google user".
@@ -418,7 +436,7 @@ async fn ws_ticket_single_use_expiry_and_rate_limit() {
 
     let app = test_app();
     let redis = app.redis();
-    let account = account::find_or_create_by_email(redis, "ws@example.com").await.unwrap();
+    let account = account::find_or_create_by_email(redis, "ws@example.com").await.unwrap().unwrap();
 
     let issue = || {
         let app = app.clone();

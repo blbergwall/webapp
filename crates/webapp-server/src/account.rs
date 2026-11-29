@@ -59,19 +59,31 @@ pub(crate) async fn find_or_create(
         .with_context(|| format!("identity {identity_key} claimed but its account is missing"))
 }
 
-/// The account for a (normalized) email address, created on first sign-in
-/// with the address's local part as its display name.
-pub(crate) async fn find_or_create_by_email(redis: &Redis, email: &str) -> Result<Account> {
+/// The account that signs in with `email`, created now if there isn't one
+/// yet, with the address's local part as its display name. The address is
+/// normalized the way email sign-in does it (trimmed, lowercased), and an
+/// address it would reject gives `Ok(None)`.
+///
+/// Email sign-in reaches its account through this. Apps use it for features
+/// keyed by account that must reach people before they first sign in, e.g.
+/// an admin screen granting access to *email*: the account created here is
+/// the one that address's first email sign-in (or a Google sign-in Google is
+/// authoritative for) reaches. One that never signs in is left unused.
+pub async fn find_or_create_by_email(redis: &Redis, email: &str) -> Result<Option<Account>> {
+    let Some(email) = normalize_email(email) else {
+        return Ok(None);
+    };
     let identity_key = format!("{}{email}", keys::IDENTITY_EMAIL);
-    find_or_create(redis, &identity_key, |id, created| Account {
+    let account = find_or_create(redis, &identity_key, |id, created| Account {
         id,
         created,
-        display_name: email.split('@').next().unwrap_or(email).to_string(),
-        email: Some(email.to_string()),
+        display_name: email.split('@').next().unwrap_or(&email).to_string(),
+        email: Some(email.clone()),
         discord_id: None,
         google_id: None,
     })
-    .await
+    .await?;
+    Ok(Some(account))
 }
 
 /// The account for a Discord user, created on first sign-in with the given

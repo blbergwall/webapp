@@ -111,7 +111,10 @@ pub(crate) async fn confirm(
     let record = redis.getdel(&code_key).await?.ok_or(ApiError::Gone)?;
     let record: LoginCode = serde_json::from_str(&record).context("corrupt login code")?;
 
-    let account = account::find_or_create_by_email(redis, &record.email).await?;
+    // The code's address was normalized when it was sent, so it's valid.
+    let account = account::find_or_create_by_email(redis, &record.email)
+        .await?
+        .context("login code holds an invalid email")?;
     let token = session::create(redis, &account.id, session::SessionKind::Website).await?;
 
     Ok((

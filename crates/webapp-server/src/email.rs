@@ -22,6 +22,13 @@ use crate::{
     session::{self, PENDING_LOGIN_COOKIE},
 };
 
+/// Every `(email, link)` that `EmailDelivery::Console` printed, so the live
+/// tests can follow a login link without reading the console or scanning
+/// Redis for the code.
+#[cfg(test)]
+pub(crate) static CONSOLE_LINKS: std::sync::Mutex<Vec<(String, String)>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// Value of an `FL<code>` record.
 #[derive(Serialize, Deserialize)]
 struct LoginCode {
@@ -73,7 +80,11 @@ pub(crate) async fn start(
         EmailDelivery::Resend { api_key, from } => {
             send_login_email(&app, api_key, from, &email, &link).await?;
         }
-        EmailDelivery::Console => println!("[DEV_MODE] login link for {email}: {link}"),
+        EmailDelivery::Console => {
+            println!("[DEV_MODE] login link for {email}: {link}");
+            #[cfg(test)]
+            CONSOLE_LINKS.lock().unwrap().push((email.clone(), link.clone()));
+        }
         EmailDelivery::Disabled => unreachable!("checked above"),
     }
 

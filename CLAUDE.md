@@ -94,7 +94,7 @@ Prerequisites: `rustup target add wasm32-unknown-unknown` and `cargo install tru
 
 **Configuration:** copy `.env.example` to `.env` (gitignored) at the repo root and fill it in. The example server loads it with `dotenvy`; the framework itself only reads environment variables (`webapp_server::Config::from_env`). Local dev uses its own Upstash database, separate from other projects.
 
-**Live Redis tests:** `cargo test -p webapp-server --features ws,discord-activity -- --ignored` runs the tests in `crates/webapp-server/src/live_tests.rs` against the Upstash DB in `.env`. Each run uses a random key prefix (`webapp-test:<hex>:`) and deletes its keys afterwards. Plain `cargo test` skips them.
+**Live Redis tests:** `cargo test -p webapp-server --features ws,discord-activity -- --ignored` runs the tests in `crates/webapp-server/src/live_tests.rs` against the Upstash DB in `.env`. Each test uses a random key prefix (`webapp-test:<hex>:`) and, through the `live` helper, deletes exactly the keys it wrote, even when it fails: it lists them in `Written` (identity keys bring their account record along), and nothing scans the database (`KEYS`/`SCAN` walk every key, whatever the pattern). To check by hand that nothing is left, run one `SCAN` for `webapp-test:*` against the Upstash REST API after a run. Plain `cargo test` skips them.
 
 **Local dev runs two processes. Open `http://localhost:8080`:**
 - `cargo run -p example-server` runs the backend (axum, native Rust) on `:3000`: `/health` and `/api/*`. Restart it after server code changes.

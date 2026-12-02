@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use axum::{
     Json, Router,
-    extract::ws::{Message, WebSocket, WebSocketUpgrade},
+    extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
     response::Response,
     routing::get,
 };
@@ -54,7 +54,8 @@ async fn echo(WsAuth(account): WsAuth, upgrade: WebSocketUpgrade) -> Response {
 }
 
 /// Greets the account, then echoes each text message back. Empty messages
-/// are the client's keepalive pings and are ignored.
+/// are the client's keepalive pings and are ignored. `stop` closes the socket
+/// with code 4000, which stops the client helper from reconnecting.
 async fn echo_socket(mut socket: WebSocket, account: Account) {
     let greeting = format!("Connected as {}", account.display_name);
     if socket.send(Message::Text(greeting.into())).await.is_err() {
@@ -63,6 +64,14 @@ async fn echo_socket(mut socket: WebSocket, account: Account) {
     while let Some(Ok(message)) = socket.recv().await {
         match message {
             Message::Text(text) if text.is_empty() => {}
+            Message::Text(text) if text.as_str() == "stop" => {
+                let frame = CloseFrame {
+                    code: 4000,
+                    reason: "stopped by request".into(),
+                };
+                let _ = socket.send(Message::Close(Some(frame))).await;
+                return;
+            }
             Message::Text(text) => {
                 let reply = format!("echo: {}", text.as_str());
                 if socket.send(Message::Text(reply.into())).await.is_err() {

@@ -38,7 +38,8 @@ fn Home() -> impl IntoView {
 }
 
 /// WebSocket demo: connects to the example's `/api/ws` echo route and lists
-/// what it sends back.
+/// what it sends back. Sending `stop` makes the server close with code 4000,
+/// which stops the helper; Reconnect starts it again.
 #[component]
 fn Echo() -> impl IntoView {
     let received = RwSignal::new(Vec::<String>::new());
@@ -61,6 +62,15 @@ fn Echo() -> impl IntoView {
                     WsStatus::Open => "Connected",
                     WsStatus::Closed => "Closed",
                 }}
+                {move || ws.close_code.get().map(|code| format!(" (server code {code})"))}
+            </p>
+            <p class="ws-controls">
+                <button on:click=move |_| ws.close() disabled=move || ws.status.get() == WsStatus::Closed>
+                    "Close"
+                </button>
+                <button on:click=move |_| ws.reconnect() disabled=move || ws.status.get() != WsStatus::Closed>
+                    "Reconnect"
+                </button>
             </p>
             <form on:submit=submit>
                 <input placeholder="Message" bind:value=draft />

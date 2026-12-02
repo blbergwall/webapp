@@ -149,6 +149,13 @@ async fn ws(WsAuth(account): WsAuth, upgrade: WebSocketUpgrade) -> Response {
 ```
 
 - **Ignore empty text messages.** They are the client helper's keepalive (sent every 30 s, because Fly.io closes connections that are idle for about 60 s). Don't use `""` as a real message.
+- **To stop a client for good** (e.g. no access, or removed from something), accept the upgrade, then close the socket with a code in **4000–4999**, the range WebSocket reserves for applications. The client helper stops reconnecting and exposes the code (`close_code`, below). Pick your own codes and meanings, e.g. 4403 no access, 4410 removed. Any other close (1000, 1001 on shutdown, a dropped connection) is retried. Don't refuse the upgrade itself (e.g. 403/404) to stop a client: browsers don't show a failed handshake's HTTP status to JS, so the helper can't tell it from a network drop and keeps retrying.
+
+  ```rust
+  use axum::extract::ws::CloseFrame;
+  let frame = CloseFrame { code: 4403, reason: "no access".into() };
+  let _ = socket.send(Message::Close(Some(frame))).await;
+  ```
 - A socket is authenticated **once, at connect**. Signing out doesn't close sockets that are already open. If that matters, close them in the app.
 - Use the account from `WsAuth`. Don't trust identity data sent over the socket.
 
@@ -161,11 +168,16 @@ use webapp_client::{WsStatus, connect_ws};
 let ws = connect_ws("/api/ws", move |text: String| { /* handle a message */ });
 ws.send("hello");       // false (and dropped) unless the socket is open
 ws.status.get();        // WsStatus::Connecting | Open | Closed
+ws.close_code.get();    // Some(4000..=4999) if the server's close code stopped it
+ws.close();             // close and stop reconnecting
+ws.reconnect();         // start a stopped connection again (fresh ticket)
 ```
 
 - The URL is same-origin (`ws(s)://{location.host}{path}`), so it works through the Discord proxy unchanged.
 - It reconnects automatically with a new ticket each time. The backoff runs from 1 s up to 30 s with jitter, resets once a connection has stayed open for 10 s, and waits 30 s after a 429. Messages aren't queued while disconnected, so after reconnecting the server should send whatever state the client needs.
-- A 401 on the ticket request (session gone) stops it (`WsStatus::Closed`). It also stops for good when the calling component is cleaned up, e.g. on sign-out.
+- It stops (`WsStatus::Closed`) on `close()`, when the server closes with a code in 4000–4999 (then `close_code` is `Some(code)`; otherwise it's `None`), or when the ticket request gets a 401 (session gone). `reconnect()` starts it again on the same handle (new ticket, backoff reset, `close_code` cleared). It does nothing while connecting or open. Use it for e.g. a Reconnect button after an idle timeout that called `close()`.
+- It also stops for good when the calling component is cleaned up, e.g. on sign-out. `reconnect()` does nothing after that.
+- `close()` and `reconnect()` are safe to call from inside the `on_message` callback (e.g. on a terminal message).
 - `WsConnection` is `Copy`. Messages arrive through the callback (not a signal), so none are lost when several arrive at once.
 - **Local dev:** trunk's plain `/api` proxy doesn't forward WebSocket upgrades. Add a `ws = true` entry per WebSocket route to `Trunk.toml` (see `example/client/Trunk.toml`):
 
